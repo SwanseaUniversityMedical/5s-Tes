@@ -91,6 +91,7 @@ public class GovernanceImportService : IGovernanceImportService
             try
             {
                 await _keycloakAdminService.SetTreAdminCustodianAttributeAsync(adminUser.Email, tre.Name);
+                await _keycloakAdminService.AssignTreAdminRoleAsync(adminUser.Email);
             }
             catch (Exception ex)
             {
@@ -248,14 +249,22 @@ public class GovernanceImportService : IGovernanceImportService
 
         foreach (User user in project.Users)
         {
-            foreach (string bucket in new[] { project.SubmissionBucket, project.OutputBucket })
+            try
             {
-                bool granted = await _keycloakMinioUserService.SetMinioUserAttribute(adminToken, user.Name, _minioSettings.AttributeName, bucket.ToLower() + "_policy");
-
-                if (!granted)
+                foreach (string bucket in new[] { project.SubmissionBucket, project.OutputBucket })
                 {
-                    Log.Warning("{Function} Could not give {User} access to {Bucket}; they may not exist in Keycloak yet.", "GovernanceImportService", user.Name, bucket);
+                    bool granted = await _keycloakMinioUserService.SetMinioUserAttribute(adminToken, user.Name, _minioSettings.AttributeName, bucket.ToLower() + "_policy");
+
+                    if (!granted)
+                    {
+                        Log.Warning("{Function} Could not give {User} access to {Bucket}; they may not exist in Keycloak yet.", "GovernanceImportService", user.Name, bucket);
+                    }
                 }
+            }
+            catch (Exception ex)
+            {
+                // Never block the import: an admin can grant access from the project page, or the next import retries.
+                Log.Error(ex, "{Function} Failed to give {User} access to the buckets of project '{Project}'.", "GovernanceImportService", user.Name, project.Name);
             }
         }
     }
