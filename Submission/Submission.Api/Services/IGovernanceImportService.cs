@@ -2,6 +2,7 @@ using FiveSafesTes.Core.Models;
 using FiveSafesTes.Core.Models.ViewModels;
 using FiveSafesTes.Core.Services;
 using Microsoft.EntityFrameworkCore.Storage;
+using Newtonsoft.Json;
 using Serilog;
 using Submission.Api.Repositories.DbContexts;
 using Submission.Api.Services.Contract;
@@ -82,6 +83,9 @@ public class GovernanceImportService : IGovernanceImportService
             tre.About = configTre.OtherInformation;
 
             await _treProvisioningService.StoreTreWithServiceAccountAsync(tre, isNew);
+
+            tre.FormData = BuildTreFormData(tre);
+            await _dbContext.SaveChangesAsync();
 
             try
             {
@@ -204,6 +208,9 @@ public class GovernanceImportService : IGovernanceImportService
             return;
         }
 
+        project.FormData = BuildProjectFormData(project);
+        await _dbContext.SaveChangesAsync();
+
         await transaction.CommitAsync();
 
         await GrantMembersBucketAccessAsync(project);
@@ -262,5 +269,39 @@ public class GovernanceImportService : IGovernanceImportService
         }
 
         return email;
+    }
+
+    /// <summary>
+    /// Builds the JSON that gets loaded by the project edit form (form.io).
+    /// </summary>
+    private static string BuildProjectFormData(Project project)
+    {
+        return JsonConvert.SerializeObject(new
+        {
+            project.Id,
+            project.Name,
+            project.Display,
+            project.StartDate,
+            project.EndDate,
+            project.ProjectDescription,
+            project.ProjectOwner,
+            project.ProjectContact,
+            project.MarkAsEmbargoed,
+            project.ProjectType
+        });
+    }
+
+    /// <summary>
+    /// Builds the JSON that gets loaded by the TRE edit form (form.io).
+    /// </summary>
+    private static string BuildTreFormData(Tre tre)
+    {
+        return JsonConvert.SerializeObject(new
+        {
+            tre.Id,
+            tre.Name,
+            tre.AdminUsername,
+            tre.About
+        });
     }
 }
