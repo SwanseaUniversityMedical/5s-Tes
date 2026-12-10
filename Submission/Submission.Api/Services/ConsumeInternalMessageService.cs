@@ -27,20 +27,68 @@ namespace Submission.Api.Services
 
         protected override async Task ExecuteAsync(CancellationToken stoppingToken)
         {
+            _bus.Advanced.Connected += (sender, args) =>
+            {
+                Log.Information("{Function} RabbitMQ {ConnectionType} connection up: {Host}:{Port}",
+                    "ExecuteAsync", args.Type, args.Hostname, args.Port);
+            };
+            _bus.Advanced.Disconnected += (sender, args) =>
+            {
+                Log.Warning("{Function} RabbitMQ {ConnectionType} connection lost: {Host}:{Port}, reason {Reason}",
+                    "ExecuteAsync", args.Type, args.Hostname, args.Port, args.Reason);
+            };
+            _bus.Advanced.Blocked += (sender, args) =>
+            {
+                Log.Warning("{Function} RabbitMQ {ConnectionType} connection blocked: {Reason}",
+                    "ExecuteAsync", args.Type, args.Reason);
+            };
+            // Fires for a message published with mandatory: true that no queue was bound to receive.
+            _bus.Advanced.MessageReturned += (sender, args) =>
+            {
+                Log.Error("{Function} RabbitMQ returned an unroutable message: exchange {Exchange}, routing key {RoutingKey}, reason {Reason}",
+                    "ExecuteAsync", args.MessageReturnedInfo.Exchange, args.MessageReturnedInfo.RoutingKey, args.MessageReturnedInfo.ReturnReason);
+            };
+
             try
             {
                 //Consume All Queue
                 var subs = await _bus.Advanced.QueueDeclareAsync(QueueConstants.ProcessSub);
                 _bus.Advanced.Consume<int>(subs, Process);
+                Log.Information("{Function} Subscribed to queue {Queue}", "ExecuteAsync", subs.Name);
+
+                // EasyNetQ moves a message whose handler throws, or that it can't deserialise, to this queue.
+                // Reading it here writes each one to the log; reading also removes it from the queue.
+                var errors = await _bus.Advanced.QueueDeclareAsync(ErrorQueueName);
+                _bus.Advanced.Consume(errors, LogErrorQueueMessage);
+                Log.Information("{Function} Subscribed to queue {Queue}", "ExecuteAsync", errors.Name);
+
+                try
+                {
+                    var stats = await _bus.Advanced.GetQueueStatsAsync(QueueConstants.ProcessSub, stoppingToken);
+                    Log.Information("{Function} Queue {Queue} at startup: {MessageCount} message(s) waiting, {ConsumerCount} consumer(s)",
+                        "ExecuteAsync", QueueConstants.ProcessSub, stats.MessagesCount, stats.ConsumersCount);
+                }
+                catch (Exception statsEx)
+                {
+                    Log.Warning(statsEx, "{Function} Couldn't read stats for queue {Queue}", "ExecuteAsync", QueueConstants.ProcessSub);
+                }
 
                 //var fetch = await _bus.Advanced.QueueDeclareAsync(QueueConstants.FetchExternalFile);
                 //_bus.Advanced.Consume<byte[]>(fetch, ProcessFetchExternal);
             }
             catch (Exception e)
             {
-                Log.Error("{Function} ConsumeProcessForm:- Failed to subscribe due to error: {e}", "ExecuteAsync", e.Message);
+                Log.Error(e, "{Function} ConsumeProcessForm:- Failed to subscribe", "ExecuteAsync");
 
             }
+        }
+
+        private const string ErrorQueueName = "EasyNetQ_Default_Error_Queue";
+
+        private void LogErrorQueueMessage(ReadOnlyMemory<byte> body, MessageProperties properties, MessageReceivedInfo info)
+        {
+            var text = Encoding.UTF8.GetString(body.Span);
+            Log.Error("{Function} Message from {Queue}: {ErrorMessage}", "LogErrorQueueMessage", info.Queue, text);
         }
 
 
@@ -52,6 +100,9 @@ namespace Submission.Api.Services
 
         private void Process(IMessage<int> message, MessageReceivedInfo info)
         {
+            Log.Information("{Function} Received submission {SubmissionId} from queue {Queue} (exchange {Exchange}, routing key {RoutingKey}, redelivered {Redelivered})",
+                "Process", message.Body, info.Queue, info.Exchange, info.RoutingKey, info.Redelivered);
+
             try
             {
                 using var scope = _serviceScopeFactory.CreateScope();
@@ -159,6 +210,7 @@ namespace Submission.Api.Services
                 }
                 catch (Exception e)
                 {
+                    Log.Error(e, "{Function} Failed to process submission {SubmissionId}", "Process", sub.Id);
                     UpdateSubmissionStatus.UpdateStatusNoSave(sub, StatusType.Failed, e.Message);
                     dbContext.SaveChanges();
 

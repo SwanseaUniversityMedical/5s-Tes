@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Security.Claims;
 using FiveSafesTes.Core.Models;
 using FiveSafesTes.Core.Models.Settings;
 using FiveSafesTes.Core.Models.ViewModels;
@@ -7,6 +8,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Rendering;
 using Submission.Web.Models;
+using Serilog;
 
 namespace Submission.Web.Controllers
 {
@@ -137,6 +139,20 @@ namespace Submission.Web.Controllers
         [HttpGet]
         public IActionResult GetAllProjects()
         {
+      
+            //TEMP REMOVE!!!
+            var roles = new List<string>();
+            foreach (var claim in User.FindAll(ClaimTypes.Role))
+            {
+                roles.Add(claim.Value);
+            }
+
+            var realmAccess = User.FindFirst("realm_access")?.Value;
+
+            Log.Information(
+                "{Function} User {Username} IsDareControlAdmin {IsDareControlAdmin} Roles {Roles} RealmAccessClaim {RealmAccess}",
+                "GetAllProjects", User.Identity?.Name, User.IsInRole("dare-control-admin"), roles, realmAccess ?? "(none)");
+
             var queryParams = new Dictionary<string, string>
             {
                 ["responseType"] = "summary",

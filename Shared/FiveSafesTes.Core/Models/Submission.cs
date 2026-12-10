@@ -20,7 +20,7 @@ namespace FiveSafesTes.Core.Models
         [ForeignKey("ParentID")]
         public virtual Submission? Parent { get; set; }
         public virtual List<Submission> Children { get; set; }
-        public virtual List<HistoricStatus> HistoricStatuses { get; set; }
+        public virtual List<HistoricStatus> HistoricStatuses { get; set; } = new();
         [NotMapped]
         public virtual List<StageInfo> StageInfo { get; set; }
         public virtual List<SubmissionFile> SubmissionFiles { get; set; }
