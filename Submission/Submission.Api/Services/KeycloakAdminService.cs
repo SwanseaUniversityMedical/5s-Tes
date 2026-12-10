@@ -388,5 +388,31 @@ namespace Submission.Api.Services
 
             return true;
         }
+
+        public Task<string> GetAdminAccessTokenAsync()
+        {
+            return GetAdminTokenAsync();
+        }
+
+        public async Task<string?> GetUsernameByEmailAsync(string email)
+        {
+            string adminToken = await GetAdminTokenAsync();
+            string baseUrl = GetKeycloakBaseUrl();
+            string realm = _keycloakSettings.Realm;
+
+            using HttpClient client = new(_keycloakSettings.getProxyHandler);
+            client.DefaultRequestHeaders.Authorization = new("Bearer", adminToken);
+
+            HttpResponseMessage response = await client.GetAsync($"{baseUrl}/admin/realms/{realm}/users?email={Uri.EscapeDataString(email)}&exact=true");
+
+            if (!response.IsSuccessStatusCode)
+            {
+                Log.Error("{Function} Keycloak user search failed for {Email}. Status: {Status}", nameof(GetUsernameByEmailAsync), email, response.StatusCode);
+                return null;
+            }
+
+            JArray users = JArray.Parse(await response.Content.ReadAsStringAsync());
+            return users.FirstOrDefault()?["username"]?.ToString();
+        }
     }
 }
