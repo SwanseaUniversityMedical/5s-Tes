@@ -79,7 +79,8 @@ public class GovernanceImportService : IGovernanceImportService
             Tre? existing = _dbContext.Tres.FirstOrDefault(x => x.Name.ToLower() == configTre.Name.ToLower().Trim());
             bool isNew = existing == null;
             Tre tre = existing ?? new Tre { Name = configTre.Name.Trim(), FormData = string.Empty };
-            tre.AdminUsername = adminUser.Email;
+
+            tre.AdminUsername = await ResolveUsernameAsync(adminUser.Email);
             tre.About = configTre.OtherInformation;
 
             await _treProvisioningService.StoreTreWithServiceAccountAsync(tre, isNew);
@@ -89,7 +90,7 @@ public class GovernanceImportService : IGovernanceImportService
 
             try
             {
-                await _keycloakAdminService.SetTreAdminCustodianAttributeAsync(tre.AdminUsername, tre.Name);
+                await _keycloakAdminService.SetTreAdminCustodianAttributeAsync(adminUser.Email, tre.Name);
             }
             catch (Exception ex)
             {
@@ -111,6 +112,11 @@ public class GovernanceImportService : IGovernanceImportService
                     string email = governanceUser.Email.Trim();
                     user = new User { Name = await ResolveUsernameAsync(email), Email = email, FormData = string.Empty };
                     _dbContext.Users.Add(user);
+                }
+                else if (string.Equals(user.Name, user.Email, StringComparison.OrdinalIgnoreCase))
+                {
+                    // Imported before they had a Keycloak account, so their email was used as the username - try again!
+                    user.Name = await ResolveUsernameAsync(user.Email);
                 }
 
                 // Display name only. Name must stay the Keycloak username, which logins are matched on.
