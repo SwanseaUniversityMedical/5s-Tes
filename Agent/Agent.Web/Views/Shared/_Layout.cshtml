@@ -152,7 +152,8 @@
         new DataTable('#memberList');
         new DataTable('#statusTable', {
             order: [[3, 'desc']],
-            columnDefs: [{ orderable: false, targets: 4 }]
+            columnDefs: [{ orderable: false, targets: 4 }],
+            language: { emptyTable: 'No health check data available yet.' }
         });
         $('#launch-button').on('click', function () {
 
