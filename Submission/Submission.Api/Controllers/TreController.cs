@@ -30,10 +30,12 @@ namespace Submission.Api.Controllers
         private readonly SubmissionKeyCloakSettings _keycloakSettings;
         private readonly IConfiguration _configuration;
         private readonly IGovernanceImportService _governanceImportService;
+        private readonly ICohortDiscoverySyncService _cohortDiscoverySyncService;
 
         public TreController(ApplicationDbContext applicationDbContext, IHttpContextAccessor httpContextAccessor,
             IKeycloakAdminService keycloakAdminService, IVaultCredentialsService vaultCredentialsService, ITreProvisioningService treProvisioningService,
-            SubmissionKeyCloakSettings keycloakSettings, IConfiguration configuration, IGovernanceImportService governanceImportService)
+            SubmissionKeyCloakSettings keycloakSettings, IConfiguration configuration, IGovernanceImportService governanceImportService,
+            ICohortDiscoverySyncService cohortDiscoverySyncService)
         {
 
             _DbContext = applicationDbContext;
@@ -44,6 +46,7 @@ namespace Submission.Api.Controllers
             _keycloakSettings = keycloakSettings;
             _configuration = configuration;
             _governanceImportService = governanceImportService;
+            _cohortDiscoverySyncService = cohortDiscoverySyncService;
         }
 
         [Authorize(Roles = "dare-control-admin")]
@@ -91,9 +94,16 @@ namespace Submission.Api.Controllers
         {
             try
             {
-                List<string> results = await _governanceImportService.ApplyConfigAsync(config, async (tre, isNew) =>
+                List<string> results = await _governanceImportService.ApplyConfigAsync(config,
+                async (tre, isNew) =>
                 {
                     await ControllerHelpers.AddAuditLog(isNew ? LogType.AddTre : LogType.UpdateTre, null, null, tre, null, null, _httpContextAccessor, User, _DbContext);
+                    await _cohortDiscoverySyncService.SyncTre(tre, isNew);
+                },
+                async (project, tres, isNew) =>
+                {
+                    await ControllerHelpers.AddAuditLog(isNew ? LogType.AddProject : LogType.UpdateProject, null, project, null, null, null, _httpContextAccessor, User, _DbContext);
+                    await _cohortDiscoverySyncService.SyncProject(project, tres, isNew);
                 });
 
                 return Ok(new { Results = results });
