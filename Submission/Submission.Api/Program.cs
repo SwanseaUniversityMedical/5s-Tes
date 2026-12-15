@@ -316,7 +316,7 @@ void AddDependencies(WebApplicationBuilder builder, ConfigurationManager configu
     builder.Services.AddScoped<IDareEmailService, DareEmailService>();
     builder.Services.AddScoped<ITreProvisioningService, TreProvisioningService>();
     builder.Services.AddScoped<IGovernanceImportService, GovernanceImportService>();
-
+    builder.Services.AddScoped<IProjectStorageProvisioningService, ProjectStorageProvisioningService>();
 
 }
 
