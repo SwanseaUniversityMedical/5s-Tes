@@ -3,14 +3,15 @@ using Agent.Api.Helpers;
 using Agent.Api.Models;
 using Agent.Api.Repositories.DbContexts;
 using Agent.Api.Services;
+using FiveSafesTes.Core.Models;
 using FiveSafesTes.Core.Models.Enums;
 using FiveSafesTes.Core.Models.Settings;
 using FiveSafesTes.Core.Rabbit;
 using FiveSafesTes.Core.Services;
 using Hangfire;
-using Microsoft.Extensions.Options;
-using FiveSafesTes.Core.Models;
+using Hangfire.Storage;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using RabbitMQ.Client;
 
 namespace Agent.Api;
@@ -30,10 +31,12 @@ public class DoHealthCheckWork(
   IConfiguration configuration,
   RabbitMQSetting rabbitSettings,
   EgressSettings egressSettings,
-  IAirlockClientHelper airlockClient)
+  IAirlockClientHelper airlockClient,
+  IOnboardingService onboardingService)
   : IDoHealthCheckWork
 {
   private readonly ApiEndpointSettings _apiEndpoints = apiEndpointSettings.Value;
+  private bool _anyCheckFailed;
 
   public async Task Execute()
   {
@@ -43,6 +46,12 @@ public class DoHealthCheckWork(
     DoRabbitMqHealthCheck();
     await DoEgressHealthCheck();
     await dbContext.SaveChangesAsync();
+
+    // Restore removed sync/scan jobs once everything is healthy again.
+    if (!_anyCheckFailed && IsMissingHangfireJobs())
+    {
+        onboardingService.RestartHangfireJobs();
+    }
   }
 
   /// <summary>
@@ -212,6 +221,7 @@ public class DoHealthCheckWork(
   /// </summary>
   private void KillHangfireJobs()
   {
+    _anyCheckFailed = true;
     RecurringJob.RemoveIfExists(jobSettings.SyncJobName);
     RecurringJob.RemoveIfExists(jobSettings.ScanJobName);
   }
@@ -298,5 +308,17 @@ public class DoHealthCheckWork(
 
         await dbContext.HealthCheckStatus.Where(x => x.DateTime < cutoffDate).ExecuteDeleteAsync();
 
+    }
+
+    /// <summary>
+    /// Returns true when a sync or scan job that's enabled in config isn't currently registered in Hangfire.
+    /// </summary>
+    private bool IsMissingHangfireJobs()
+    {
+        using IStorageConnection connection = JobStorage.Current.GetConnection();
+        HashSet<string> registered = connection.GetRecurringJobs().Select(job => job.Id).ToHashSet();
+
+        return (jobSettings.syncSchedule != 0 && !registered.Contains(jobSettings.SyncJobName))
+            || (jobSettings.scanSchedule != 0 && !registered.Contains(jobSettings.ScanJobName));
     }
 }

@@ -1,4 +1,4 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
@@ -624,7 +624,7 @@ namespace Agent.Api
                                             aSubmission.SubmittedBy.Id,
                                             treProjectForCreds?.SubmissionBucketTre,
                                             treProjectForCreds?.OutputBucketTre,
-                                            _config["MinioTRESettings:Url"],
+                                            WorkloadS3Endpoint(),
                                             FindSubmissionImageCodes(aSubmission));
                                         Log.Information("Triggered credentials for submission {SubId}", aSubmission.Id);
                                     }
@@ -1182,6 +1182,16 @@ namespace Agent.Api
             {
                 Log.Error(ex.ToString());
             }
+        }
+
+        /// <summary>
+        /// The S3 endpoint to give submission workloads: MinioTRESettings:WorkloadUrl when set, otherwise MinioTRESettings:Url.
+        /// Allows us to test the agent in an IDE instead of through docker.
+        /// </summary>
+        private string? WorkloadS3Endpoint()
+        {
+            string? workloadUrl = _config["MinioTRESettings:WorkloadUrl"];
+            return string.IsNullOrWhiteSpace(workloadUrl) ? _config["MinioTRESettings:Url"] : workloadUrl;
         }
 
         /// <summary>
