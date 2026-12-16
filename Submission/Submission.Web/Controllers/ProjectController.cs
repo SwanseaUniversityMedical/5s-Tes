@@ -139,20 +139,6 @@ namespace Submission.Web.Controllers
         [HttpGet]
         public IActionResult GetAllProjects()
         {
-      
-            //TEMP REMOVE!!!
-            var roles = new List<string>();
-            foreach (var claim in User.FindAll(ClaimTypes.Role))
-            {
-                roles.Add(claim.Value);
-            }
-
-            var realmAccess = User.FindFirst("realm_access")?.Value;
-
-            Log.Information(
-                "{Function} User {Username} IsDareControlAdmin {IsDareControlAdmin} Roles {Roles} RealmAccessClaim {RealmAccess}",
-                "GetAllProjects", User.Identity?.Name, User.IsInRole("dare-control-admin"), roles, realmAccess ?? "(none)");
-
             var queryParams = new Dictionary<string, string>
             {
                 ["responseType"] = "summary",
