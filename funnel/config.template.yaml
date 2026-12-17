@@ -1,0 +1,47 @@
+# Template for the local Funnel config. start-funnel.ps1 fills in the __PLACEHOLDERS__
+# and writes the result to C:\funnel\config.yaml. Don't put real keys in this file.
+
+Database: boltdb
+
+Compute: local
+
+Server:
+  HTTPPort: "8000"
+  RPCPort: "9090"
+
+AmazonS3:
+  Disabled: true
+
+Worker:
+  # Mounted at the same path on the Docker host (see start-funnel.ps1). Task containers are
+  # started on the host's Docker, so their volume paths are resolved on the host.
+  WorkDir: "/var/lib/funnel"
+  PollingRate: 5s
+  LogUpdateRate: 5s
+  LogTailSize: 10000
+  LeaveWorkDir: false
+  MaxParallelTransfers: 10
+  Container:
+    DriverCommand: docker
+    # Same as Funnel's default, plus --network so task containers can reach the stack (e.g. postgres).
+    RunCommand: >-
+      run -i --read-only --network __NETWORK__
+      {{if .RemoveContainer}}--rm{{end}}
+      {{range $k, $v := .Env}}--env {{$k}}={{$v}} {{end}}
+      {{range $k, $v := .Tags}}--label {{$k}}={{$v}} {{end}}
+      {{if .Name}}--name {{.Name}}{{end}}
+      {{if .Workdir}}--workdir {{.Workdir}}{{end}}
+      {{range .Volumes}}--volume {{.HostPath}}:{{.ContainerPath}}:{{if .Readonly}}ro{{else}}rw{{end}} {{end}}
+      {{.Image}} {{.Command}}
+    PullCommand: pull {{.Image}}
+    StopCommand: rm -f {{.Name}}
+
+BoltDB:
+  Path: "/var/lib/funnel/funnel.db"
+
+GenericS3:
+  - Disabled: false
+    Endpoint: "__S3_ENDPOINT__"
+    Key: "__S3_KEY__"
+    Secret: "__S3_SECRET__"
+    Region: "us-east-1"

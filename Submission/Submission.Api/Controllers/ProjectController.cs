@@ -3,7 +3,6 @@ using Microsoft.AspNetCore.Authorization;
 using Newtonsoft.Json;
 using Serilog;
 using Microsoft.AspNetCore.Authentication;
-using System.Text.RegularExpressions;
 using FiveSafesTes.Core.Models;
 using FiveSafesTes.Core.Models.APISimpleTypeReturns;
 using FiveSafesTes.Core.Models.ViewModels;
@@ -30,9 +29,11 @@ namespace Submission.Api.Controllers
         private readonly IMinioHelper _minioHelper;
         private readonly IKeycloakMinioUserService _keycloakMinioUserService;
         private readonly IProjectS3AccessKeyService _projectS3AccessKeyService;
+        private readonly IProjectStorageProvisioningService _projectStorageService;
         protected readonly IHttpContextAccessor _httpContextAccessor;
 
-        public ProjectController(ApplicationDbContext applicationDbContext, MinioSettings minioSettings, IMinioHelper minioHelper, IKeycloakMinioUserService keycloakMinioUserService, IProjectS3AccessKeyService projectS3AccessKeyService, IHttpContextAccessor httpContextAccessor)
+        public ProjectController(ApplicationDbContext applicationDbContext, MinioSettings minioSettings, IMinioHelper minioHelper, IKeycloakMinioUserService keycloakMinioUserService, 
+            IProjectS3AccessKeyService projectS3AccessKeyService, IHttpContextAccessor httpContextAccessor, IProjectStorageProvisioningService projectStorageService)
         {
 
             _DbContext = applicationDbContext;
@@ -41,6 +42,7 @@ namespace Submission.Api.Controllers
             _keycloakMinioUserService = keycloakMinioUserService;
             _projectS3AccessKeyService = projectS3AccessKeyService;
             _httpContextAccessor = httpContextAccessor;
+            _projectStorageService = projectStorageService;
         }
 
         [Authorize(Roles = "dare-control-admin")]
@@ -53,11 +55,7 @@ namespace Submission.Api.Controllers
                 project = JsonConvert.DeserializeObject<Project>(data.FormIoString);
                 //2023-06-01 14:30:00 use this as the datetime
            
-
-                string input = project.Name.Trim();
-                string pattern = @"[^a-zA-Z0-9]"; // exclude everything but letters and numbers
-                string result = Regex.Replace(input, pattern, "");
-                project.Name = result;
+                project.Name = _projectStorageService.SanitiseProjectName(project.Name);
                 project.StartDate = project.StartDate.ToUniversalTime();
                 project.EndDate = project.EndDate.ToUniversalTime();
                 project.ProjectDescription = project.ProjectDescription.Trim();
@@ -77,56 +75,7 @@ namespace Submission.Api.Controllers
                         _DbContext.Projects.Add(project);
                         await _DbContext.SaveChangesAsync();
 
-                        // Generate bucket names after the database has assigned the project ID.
-                        project.SubmissionBucket = GenerateRandomName(project.Id.ToString()) + "submission";
-                        project.OutputBucket = GenerateRandomName(project.Id.ToString()) + "output";
-                        await _DbContext.SaveChangesAsync();
-
-                        var submissionBucket = await _minioHelper.CreateBucket(project.SubmissionBucket);
-                        if (!submissionBucket)
-                        {
-                            Log.Error("{Function} S3GetListObjects: Failed to create bucket {name}.", "SaveProject", project.SubmissionBucket);
-                            throw new Exception("{Function} CreateBucketPolicy: Failed to create policy for bucket {name}.");
-                        }
-                        else
-                        {
-                            var submistionBucketPolicy = await _minioHelper.CreateBucketPolicy(project.SubmissionBucket);
-                            if (!submistionBucketPolicy)
-                            {
-                                Log.Error("{Function} CreateBucketPolicy: Failed to create policy for bucket {name}.", "SaveProject", project.SubmissionBucket);
-                                throw new Exception("{Function} CreateBucketPolicy: Failed to create policy for bucket {name}.");
-                            }
-                        }
-                        var outputBucket = await _minioHelper.CreateBucket(project.OutputBucket);
-                        if (!outputBucket)
-                        {
-                            Log.Error("{Function} S3GetListObjects: Failed to create bucket {name}.", "SaveProject", project.OutputBucket);
-                            throw new Exception("{Function} CreateBucketPolicy: Failed to create policy for bucket {name}.");
-
-                        }
-                        else
-                        {
-                            var outputBucketPolicy = await _minioHelper.CreateBucketPolicy(project.OutputBucket);
-                            if (!outputBucketPolicy)
-                            {
-                                Log.Error("{Function} CreateBucketPolicy: Failed to create policy for bucket {name}.", "SaveProject", project.OutputBucket);
-                                throw new Exception("{Function} CreateBucketPolicy: Failed to create policy for bucket {name}.");
-                            }
-                        }
-
-                        // Provision scoped S3 credentials for this project (stored in Submission Vault).
-                        // Treated as a required step: if it fails we roll back the whole project (below)
-                        // so the admin gets a clear error rather than a project the TRE can never access.
-                        var projectS3Credentials = await _projectS3AccessKeyService.EnsureAccessKeyAsync(
-                            project.Id,
-                            project.Name,
-                            project.SubmissionBucket,
-                            project.OutputBucket);
-                        if (projectS3Credentials == null)
-                        {
-                            Log.Error("{Function} Failed to create scoped S3 credentials for project {ProjectId}", "SaveProject", project.Id);
-                            throw new Exception($"Failed to create scoped S3 credentials for project {project.Id}.");
-                        }
+                        await _projectStorageService.ProvisionAsync(project);
                     }
                     catch (Exception ex)
                     {
@@ -821,13 +770,6 @@ namespace Submission.Api.Controllers
             }
         }
 
-        private static string GenerateRandomName(string prefix)
-        {
-            Random random = new Random();
-            string randomName = prefix + random.Next(1000, 9999);
-            return randomName;
-        }
-        
         [HttpGet("IsUserOnProject")]
         public bool IsUserOnProject(int projectId, int userId)
         {
@@ -1001,7 +943,7 @@ namespace Submission.Api.Controllers
             try
             {
                 var projects = await _DbContext.Projects
-                    .Where(p => p.SubmissionBucket != null && p.OutputBucket != null)
+                    .Where(p => !string.IsNullOrWhiteSpace(p.SubmissionBucket) && !string.IsNullOrWhiteSpace(p.OutputBucket))
                     .ToListAsync();
 
                 var created = 0;

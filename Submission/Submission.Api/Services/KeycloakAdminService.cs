@@ -388,5 +388,61 @@ namespace Submission.Api.Services
 
             return true;
         }
+
+        /// <summary>
+        /// Gives a TRE's admin user the dare-tre-admin realm role.
+        /// </summary>
+        /// <returns>False if no Keycloak user has this email yet.</returns>
+        public async Task<bool> AssignTreAdminRoleAsync(string adminEmail)
+        {
+            string adminToken = await GetAdminTokenAsync();
+            string baseUrl = GetKeycloakBaseUrl();
+            string realm = _keycloakSettings.Realm;
+
+            using HttpClient client = new(_keycloakSettings.getProxyHandler);
+            client.DefaultRequestHeaders.Authorization = new("Bearer", adminToken);
+
+            HttpResponseMessage searchResponse = await client.GetAsync($"{baseUrl}/admin/realms/{realm}/users?email={Uri.EscapeDataString(adminEmail)}&exact=true");
+            JArray users = JArray.Parse(await searchResponse.Content.ReadAsStringAsync());
+            string? userId = users.FirstOrDefault()?["id"]?.ToString();
+
+            if (userId == null)
+            {
+                Log.Warning("{Function} No Keycloak user found for {Email}; the dare-tre-admin role was not assigned.", "AssignTreAdminRoleAsync", adminEmail);
+                return false;
+            }
+
+            JObject role = await GetRealmRoleAsync(adminToken, "dare-tre-admin");
+            await AssignRealmRoleToUserAsync(adminToken, userId, role);
+
+            Log.Information("{Function} Assigned the dare-tre-admin role to {Email}.", "AssignTreAdminRoleAsync", adminEmail);
+            return true;
+        }
+
+        public Task<string> GetAdminAccessTokenAsync()
+        {
+            return GetAdminTokenAsync();
+        }
+
+        public async Task<string?> GetUsernameByEmailAsync(string email)
+        {
+            string adminToken = await GetAdminTokenAsync();
+            string baseUrl = GetKeycloakBaseUrl();
+            string realm = _keycloakSettings.Realm;
+
+            using HttpClient client = new(_keycloakSettings.getProxyHandler);
+            client.DefaultRequestHeaders.Authorization = new("Bearer", adminToken);
+
+            HttpResponseMessage response = await client.GetAsync($"{baseUrl}/admin/realms/{realm}/users?email={Uri.EscapeDataString(email)}&exact=true");
+
+            if (!response.IsSuccessStatusCode)
+            {
+                Log.Error("{Function} Keycloak user search failed for {Email}. Status: {Status}", nameof(GetUsernameByEmailAsync), email, response.StatusCode);
+                return null;
+            }
+
+            JArray users = JArray.Parse(await response.Content.ReadAsStringAsync());
+            return users.FirstOrDefault()?["username"]?.ToString();
+        }
     }
 }
