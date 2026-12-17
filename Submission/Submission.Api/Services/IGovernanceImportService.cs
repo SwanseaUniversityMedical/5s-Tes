@@ -11,7 +11,7 @@ namespace Submission.Api.Services;
 
 public interface IGovernanceImportService
 {
-    Task<List<string>> ApplyConfigAsync(DirectorGovernanceConfig config, Func<Tre, bool, Task>? onTreSaved = null, Func<Project, List<Tre>, bool, Task>? onProjectSaved = null);
+    Task<List<string>> ApplyConfigAsync(DirectorGovernanceConfig config, string performedBy, string? ipAddress, Func<Tre, bool, Task>? onTreSaved = null, Func<Project, List<Tre>, bool, Task>? onProjectSaved = null);
 }
 
 public class GovernanceImportService : IGovernanceImportService
@@ -41,7 +41,7 @@ public class GovernanceImportService : IGovernanceImportService
     /// <param name="onTreSaved">The function that should be invoked when a TRE is saved.</param>
     /// <param name="onProjectSaved">The function that should be invoked when a project is saved.</param>
     /// <returns>A list containing a result message that describes the outcome for each TRE processed.</returns>
-    public async Task<List<string>> ApplyConfigAsync(DirectorGovernanceConfig config, Func<Tre, bool, Task>? onTreSaved = null, Func<Project, List<Tre>, bool, Task>? onProjectSaved = null)
+    public async Task<List<string>> ApplyConfigAsync(DirectorGovernanceConfig config, string performedBy, string? ipAddress, Func<Tre, bool, Task>? onTreSaved = null, Func<Project, List<Tre>, bool, Task>? onProjectSaved = null)
     {
         List<string> results = new();
 
@@ -88,6 +88,8 @@ public class GovernanceImportService : IGovernanceImportService
             tre.FormData = BuildTreFormData(tre);
             await _dbContext.SaveChangesAsync();
 
+            await ControllerHelpers.AddAuditLogEntry(isNew ? LogType.AddTre : LogType.UpdateTre, null, null, tre, null, tre.FormData, performedBy, ipAddress, _dbContext);
+
             try
             {
                 await _keycloakAdminService.SetTreAdminCustodianAttributeAsync(adminUser.Email, tre.Name);
@@ -113,6 +115,7 @@ public class GovernanceImportService : IGovernanceImportService
                     string email = governanceUser.Email.Trim();
                     user = new User { Name = await ResolveUsernameAsync(email), Email = email, FormData = string.Empty };
                     _dbContext.Users.Add(user);
+                    await ControllerHelpers.AddAuditLogEntry(LogType.AddUser, user, null, null, null, null, performedBy, ipAddress, _dbContext);
                 }
                 else if (string.Equals(user.Name, user.Email, StringComparison.OrdinalIgnoreCase))
                 {
@@ -141,7 +144,7 @@ public class GovernanceImportService : IGovernanceImportService
 
         if (importedTres.Count > 0 && !string.IsNullOrWhiteSpace(config.Name))
         {
-            await UpsertProjectAsync(config, importedTres, importedUsers, results, onProjectSaved);
+            await UpsertProjectAsync(config, importedTres, importedUsers, results, performedBy, ipAddress, onProjectSaved);
         }
 
         return results;
@@ -155,7 +158,7 @@ public class GovernanceImportService : IGovernanceImportService
     /// <param name="users">The list of users that have been created from the Director Governance config.</param>
     /// <param name="results">A list containing a result message describing the outcome for each TRE processed.</param>
     private async Task UpsertProjectAsync(DirectorGovernanceConfig config, List<Tre> tres, List<User> users,
-    List<string> results, Func<Project, List<Tre>, bool, Task>? onProjectSaved)
+        List<string> results, string performedBy, string? ipAddress, Func<Project, List<Tre>, bool, Task>? onProjectSaved)
     {
         string displayName = config.Name.Trim();
         string projectName = _projectStorage.SanitiseProjectName(displayName);
@@ -190,14 +193,20 @@ public class GovernanceImportService : IGovernanceImportService
 
         if (isNew) _dbContext.Projects.Add(project);
 
+        List<Tre> addedTres = new();
         foreach (Tre tre in tres)
         {
-            if (!project.Tres.Any(t => t.Id == tre.Id)) project.Tres.Add(tre);
+            if (project.Tres.Any(t => t.Id == tre.Id)) continue;
+            project.Tres.Add(tre);
+            addedTres.Add(tre);
         }
 
+        List<User> addedUsers = new();
         foreach (User user in users)
         {
-            if (!project.Users.Contains(user)) project.Users.Add(user);
+            if (project.Users.Contains(user)) continue;
+            project.Users.Add(user);
+            addedUsers.Add(user);
         }
 
         await _dbContext.SaveChangesAsync();
@@ -217,6 +226,19 @@ public class GovernanceImportService : IGovernanceImportService
 
         project.FormData = BuildProjectFormData(project);
         await _dbContext.SaveChangesAsync();
+
+        // Inside the transaction, so a rolled-back import leaves no audit entries behind.
+        await ControllerHelpers.AddAuditLogEntry(isNew ? LogType.AddProject : LogType.UpdateProject, null, project, null, null, project.FormData, performedBy, ipAddress, _dbContext);
+
+        foreach (Tre tre in addedTres)
+        {
+            await ControllerHelpers.AddAuditLogEntry(LogType.AddTreToProject, null, project, tre, null, null, performedBy, ipAddress, _dbContext);
+        }
+
+        foreach (User user in addedUsers)
+        {
+            await ControllerHelpers.AddAuditLogEntry(LogType.AddUserToProject, user, project, null, null, null, performedBy, ipAddress, _dbContext);
+        }
 
         await transaction.CommitAsync();
 

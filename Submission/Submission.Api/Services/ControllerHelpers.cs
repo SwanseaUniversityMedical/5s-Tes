@@ -83,12 +83,26 @@ namespace Submission.Api.Services
             IHttpContextAccessor httpContextAccessor,
             ClaimsPrincipal loggedInUser, ApplicationDbContext dbContext)
         {
+            string loggedInUserName = (from x in loggedInUser.Claims where x.Type == "preferred_username" select x.Value).First();
+            string? ipAddress = httpContextAccessor.HttpContext?.Connection.RemoteIpAddress?.ToString();
+
+            await AddAuditLogEntry(logType, user, project, tre, submission, formData, loggedInUserName, ipAddress, dbContext);
+        }
+
+        /// <summary>
+        /// Records an audit entry when there is no HTTP request to read the user from.
+        /// </summary>
+        /// <param name="performedBy">The user or system that made the change.</param>
+        /// <param name="ipAddress">The caller's IP address, null if non-existent.</param>
+        public static async Task AddAuditLogEntry(LogType logType, User? user, Project? project, Tre? tre, FiveSafesTes.Core.Models.Submission? submission, string? formData,
+            string performedBy, string? ipAddress, ApplicationDbContext dbContext)
+        {
             var audit = new AuditLog()
             {
                 HistoricFormData = formData,
                 Submission = submission,
-                IPaddress = httpContextAccessor.HttpContext.Connection.RemoteIpAddress.ToString(),
-                LoggedInUserName = (from x in loggedInUser.Claims where x.Type == "preferred_username" select x.Value).First(),
+                IPaddress = ipAddress,
+                LoggedInUserName = performedBy,
                 Project = project,
                 User = user,
                 Tre = tre,
@@ -101,7 +115,7 @@ namespace Submission.Api.Services
                 "{Function}: AuditLogs: LogType: {LogType,} UserId: {UserId}, ProjectId: {ProjectId}, TreId: {TreId}, SubmissionId: {SubmissionId}, FormData {FormData}, LoggedInUser: {LoggedInUser}",
                 "AddAuditLog", logType.ToString(), user == null ? "[null]" : user.Id, project == null ? "[null]" : project.Id,
                 tre == null ? "[null]" : tre.Id, submission == null ? "[null]" : submission.Id, formData == null ? "[null]" : formData,
-                (from x in loggedInUser.Claims where x.Type == "preferred_username" select x.Value).First());
+                performedBy);
         }
     }
 }
