@@ -12,4 +12,6 @@ public class CohortDiscoverySettings
     public string AdminPassword { get; set; } = string.Empty;
     public int TimeoutSeconds { get; set; } = 30;
     public string DefaultQueryContextType { get; set; } = "bunny";
+    public string NetworkName { get; set; } = "5S-TES Network";
+    public string NetworkUrl { get; set; } = "https://localhost:5001";
 }
