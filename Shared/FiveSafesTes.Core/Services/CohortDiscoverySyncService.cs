@@ -24,6 +24,7 @@ public class CohortDiscoverySyncService : ICohortDiscoverySyncService
     private const string COLLECTION_ENDPOINT = "api/v1/collections";
     private const string WORKGROUP_ENDPOINT = "api/v1/workgroups";
     private const string USER_ENDPOINT = "api/v1/users";
+    private const string NETWORK_ENDPOINT = "api/v1/custodian_networks";
     private const string COLLECTION_CONFIG_ENDPOINT = "api/v1/collection_config";
     private static readonly string[] DISTRIBUTION_CONFIG_TYPES = ["a", "b"];
 
@@ -52,6 +53,7 @@ public class CohortDiscoverySyncService : ICohortDiscoverySyncService
             await EnsureAuthentication();
 
             CustodianDto custodian = await FindOrCreateCustodian(tre.Name);
+            await EnsureCustodianInNetwork(custodian);
             CollectionHostDto collectionHost = await FindOrCreateCollectionHost(custodian);
             await FindOrCreateCollection(custodian, collectionHost, tre);
 
@@ -113,6 +115,56 @@ public class CohortDiscoverySyncService : ICohortDiscoverySyncService
 
         Envelope<CustodianDto>? fetched = JsonConvert.DeserializeObject<Envelope<CustodianDto>>(await getResponse.Content.ReadAsStringAsync());
         return fetched!.Data!;
+    }
+
+    /// <summary>
+    /// Makes sure a Custodian belongs to a network. Collections get their network from their Custodian and don't work without one.
+    /// A Custodian that is already in a network is left alone: a Custodian can only be in one network, so linking it to ours
+    /// would remove a network an admin has set.
+    /// </summary>
+    /// <param name="custodian">The Custodian that should be in a network.</param>
+    private async Task EnsureCustodianInNetwork(CustodianDto custodian)
+    {
+        if (custodian.Network != null) return;
+
+        NetworkDto network = await FindOrCreateNetwork(_settings.NetworkName);
+
+        HttpResponseMessage response = await _httpClient.PostAsync($"{CUSTODIAN_ENDPOINT}/{custodian.Id}/networks/{network.Id}", null);
+        response.EnsureSuccessStatusCode();
+
+        Log.Information("{Function} Linked custodian '{CustodianName}' to network '{NetworkName}'.", "CohortDiscoverySyncService", custodian.Name, network.Name);
+    }
+
+    /// <summary>
+    /// Finds an existing custodian network with the given name or creates one if none exist.
+    /// </summary>
+    /// <param name="networkName">The name of the network to find or create.</param>
+    /// <returns>The matching or newly-created network.</returns>
+    private async Task<NetworkDto> FindOrCreateNetwork(string networkName)
+    {
+        if (string.IsNullOrWhiteSpace(networkName))
+        {
+            throw new InvalidOperationException("CohortDiscovery:NetworkName is not set, so the custodian can't be added to a network.");
+        }
+
+        HttpResponseMessage networkListResponse = await _httpClient.GetAsync(NETWORK_ENDPOINT);
+        networkListResponse.EnsureSuccessStatusCode();
+
+        Envelope<List<NetworkDto>>? list = JsonConvert.DeserializeObject<Envelope<List<NetworkDto>>>(await networkListResponse.Content.ReadAsStringAsync());
+        NetworkDto? existing = list?.Data?.FirstOrDefault(x => string.Equals(x.Name, networkName.Trim(), StringComparison.OrdinalIgnoreCase));
+
+        if (existing != null) return existing;
+
+        // No network exists with the given name - create one.
+        string? networkUrl = string.IsNullOrWhiteSpace(_settings.NetworkUrl) ? null : _settings.NetworkUrl.Trim();
+        var creationPayload = new { name = networkName.Trim(), url = networkUrl };
+        StringContent content = new(JsonConvert.SerializeObject(creationPayload), Encoding.UTF8, "application/json");
+
+        HttpResponseMessage response = await _httpClient.PostAsync(NETWORK_ENDPOINT, content);
+        response.EnsureSuccessStatusCode();
+
+        Envelope<NetworkDto>? createdNetwork = JsonConvert.DeserializeObject<Envelope<NetworkDto>>(await response.Content.ReadAsStringAsync());
+        return createdNetwork?.Data ?? throw new InvalidOperationException($"Cohort Discovery did not return the network '{networkName}' it created.");
     }
 
     /// <summary>
@@ -426,6 +478,15 @@ public class CohortDiscoverySyncService : ICohortDiscoverySyncService
     {
         public int Id { get; set; }
         public string Pid { get; set; } = string.Empty;
+        public string Name { get; set; } = string.Empty;
+
+        [JsonProperty("network")]
+        public NetworkDto? Network { get; set; }
+    }
+
+    private class NetworkDto
+    {
+        public int Id { get; set; }
         public string Name { get; set; } = string.Empty;
     }
 
