@@ -25,6 +25,8 @@ public class CohortDiscoverySyncService : ICohortDiscoverySyncService
     private const string WORKGROUP_ENDPOINT = "api/v1/workgroups";
     private const string USER_ENDPOINT = "api/v1/users";
     private const string NETWORK_ENDPOINT = "api/v1/custodian_networks";
+    private const string COLLECTION_CONFIG_ENDPOINT = "api/v1/collection_config";
+    private static readonly string[] DISTRIBUTION_CONFIG_TYPES = ["a", "b"];
 
     public CohortDiscoverySyncService(HttpClient httpClient, IOptions<CohortDiscoverySettings> options)
     {
@@ -219,7 +221,8 @@ public class CohortDiscoverySyncService : ICohortDiscoverySyncService
             name = tre.Name,
             description = tre.About ?? $"Dataset for {tre.Name}",
             type = _settings.DefaultQueryContextType,
-            host_id = host.Id
+            host_id = host.Id,
+            url = _settings.DatasetUrl
         };
 
         StringContent content = new StringContent(JsonConvert.SerializeObject(creationPayload), Encoding.UTF8, "application/json");
@@ -231,7 +234,40 @@ public class CohortDiscoverySyncService : ICohortDiscoverySyncService
         // Newly-created Collections default to "draft" mode - send another request to activate them:
         var transitionPayload = new { state = "active" };
         StringContent transitionContent = new (JsonConvert.SerializeObject(transitionPayload), Encoding.UTF8, "application/json");
-        await _httpClient.PutAsync($"{COLLECTION_ENDPOINT}/{createdCollection!.Data!.Id}/transition_to", transitionContent);
+        HttpResponseMessage transitionResponse = await _httpClient.PutAsync($"{COLLECTION_ENDPOINT}/{createdCollection!.Data!.Id}/transition_to", transitionContent);
+        transitionResponse.EnsureSuccessStatusCode();
+
+        await CreateDistributionConfigs(createdCollection.Data.Id, tre.Name);
+    }
+
+    /// <summary>
+    /// Creates the configs that set when distribution runs for a new Collection, including the frequency mode: one for
+    /// the generic (OMOP concept) job and one for demographics. Without them, Cohort Discovery never schedules distribution
+    /// for the Collection.
+    /// </summary>
+    /// <param name="collectionId">The id of the Collection the configs are for.</param>
+    /// <param name="treName">The TRE name, for logging.</param>
+    private async Task CreateDistributionConfigs(int collectionId, string treName)
+    {
+        foreach (string configType in DISTRIBUTION_CONFIG_TYPES)
+        {
+            var configPayload = new
+            {
+                collection_id = collectionId,
+                frequency_mode = _settings.DistributionFrequencyMode,
+                run_time_frequency = _settings.DistributionRunTimeFrequency,
+                run_time_hour = _settings.DistributionRunTimeHour,
+                run_time_minute = _settings.DistributionRunTimeMinute,
+                enabled = 1,
+                type = configType
+            };
+
+            StringContent content = new(JsonConvert.SerializeObject(configPayload), Encoding.UTF8, "application/json");
+            HttpResponseMessage response = await _httpClient.PostAsync(COLLECTION_CONFIG_ENDPOINT, content);
+            response.EnsureSuccessStatusCode();
+        }
+
+        Log.Information("{Function} Created distribution configs for TRE '{TreName}' (frequency mode {FrequencyMode}).", "CohortDiscoverySyncService", treName, _settings.DistributionFrequencyMode);
     }
 
     /// <summary>
