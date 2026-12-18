@@ -94,17 +94,11 @@ namespace Submission.Api.Controllers
         {
             try
             {
-                List<string> results = await _governanceImportService.ApplyConfigAsync(config,
-                async (tre, isNew) =>
-                {
-                    await ControllerHelpers.AddAuditLog(isNew ? LogType.AddTre : LogType.UpdateTre, null, null, tre, null, null, _httpContextAccessor, User, _DbContext);
-                    await _cohortDiscoverySyncService.SyncTre(tre, isNew);
-                },
-                async (project, tres, isNew) =>
-                {
-                    await ControllerHelpers.AddAuditLog(isNew ? LogType.AddProject : LogType.UpdateProject, null, project, null, null, null, _httpContextAccessor, User, _DbContext);
-                    await _cohortDiscoverySyncService.SyncProject(project, tres, isNew);
-                });
+                string performedBy = (from x in User.Claims where x.Type == "preferred_username" select x.Value).First();
+                string? ipAddress = _httpContextAccessor.HttpContext?.Connection.RemoteIpAddress?.ToString();
+
+                List<string> results = await _governanceImportService.ApplyConfigAsync(config, performedBy, ipAddress,
+                    _cohortDiscoverySyncService.SyncTre, _cohortDiscoverySyncService.SyncProject);
 
                 return Ok(new { Results = results });
             }

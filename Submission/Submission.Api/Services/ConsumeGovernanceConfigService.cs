@@ -39,7 +39,7 @@ public class ConsumeGovernanceConfigService : BackgroundService
         }
     }
 
-    private void Process(ReadOnlyMemory<byte> body, MessageReceivedInfo info)
+    private async Task Process(ReadOnlyMemory<byte> body, MessageReceivedInfo info)
     {
         string bodyStr = Encoding.UTF8.GetString(body.Span);
 
@@ -56,7 +56,7 @@ public class ConsumeGovernanceConfigService : BackgroundService
             IGovernanceImportService governanceImportService = scope.ServiceProvider.GetRequiredService<IGovernanceImportService>();
             ICohortDiscoverySyncService cohortDiscoverySyncService = scope.ServiceProvider.GetRequiredService<ICohortDiscoverySyncService>();
 
-            governanceImportService.ApplyConfigAsync(config, cohortDiscoverySyncService.SyncTre, cohortDiscoverySyncService.SyncProject).GetAwaiter().GetResult();
+            await governanceImportService.ApplyConfigAsync(config, "Director Governance", null, cohortDiscoverySyncService.SyncTre, cohortDiscoverySyncService.SyncProject);
         }
         catch (Exception ex)
         {
