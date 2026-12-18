@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Security.Claims;
 using FiveSafesTes.Core.Models;
 using FiveSafesTes.Core.Models.Settings;
 using FiveSafesTes.Core.Models.ViewModels;
@@ -7,6 +8,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Rendering;
 using Submission.Web.Models;
+using Serilog;
 
 namespace Submission.Web.Controllers
 {

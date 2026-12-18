@@ -334,7 +334,26 @@ namespace Submission.Api.Controllers
                     //Send to rabbit q to processed async
                     var exch = _rabbit.Advanced.ExchangeDeclare(ExchangeConstants.Submission, "topic");
 
-                    _rabbit.Advanced.Publish(exch, RoutingConstants.ProcessSub, false, new Message<int>(sub.Id));
+                    Log.Information("{Function} Publishing submission {SubmissionId} to exchange {Exchange} with routing key {RoutingKey}",
+                        "CreateTaskAsync", sub.Id, exch.Name, RoutingConstants.ProcessSub);
+
+                    // mandatory: true makes RabbitMQ hand the message back if no queue is bound for it;
+                    // ConsumeInternalMessageService logs that through the bus's MessageReturned event.
+                    _rabbit.Advanced.Publish(exch, RoutingConstants.ProcessSub, true, new Message<int>(sub.Id));
+
+                    Log.Information("{Function} Published submission {SubmissionId}", "CreateTaskAsync", sub.Id);
+
+                    try
+                    {
+                        var queueStats = await _rabbit.Advanced.GetQueueStatsAsync(QueueConstants.ProcessSub, cancellationToken);
+                        Log.Information("{Function} Queue {Queue} after publish: {MessageCount} message(s) waiting, {ConsumerCount} consumer(s)",
+                            "CreateTaskAsync", QueueConstants.ProcessSub, queueStats.MessagesCount, queueStats.ConsumersCount);
+                    }
+                    catch (Exception statsEx)
+                    {
+                        Log.Warning(statsEx, "{Function} Couldn't read stats for queue {Queue}", "CreateTaskAsync", QueueConstants.ProcessSub);
+                    }
+
                     await ControllerHelpers.AddAuditLog(LogType.CreateSubmission, user, dbproj, null, sub, null, _httpContextAccessor, User, _DbContext);
 
                     
@@ -344,6 +363,7 @@ namespace Submission.Api.Controllers
                 }
                 catch (Exception ex)
                 {
+                    Log.Error(ex, "{Function} Failed to queue submission {SubmissionId} for processing", "CreateTaskAsync", sub.Id);
                     UpdateSubmissionStatus.UpdateStatusNoSave(sub, StatusType.Failed, ex.Message);
                     await _DbContext.SaveChangesAsync(cancellationToken);
 
