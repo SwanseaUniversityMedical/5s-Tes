@@ -92,28 +92,72 @@ namespace Submission.Api.Services
         private async Task<string> GetAdminTokenAsync()
         {
             var baseUrl = GetKeycloakBaseUrl();
+            var adminClientId = _configuration["KeycloakAdmin:ClientId"];
+            var adminClientSecret = _configuration["KeycloakAdmin:ClientSecret"];
             var adminUsername = _configuration["KeycloakAdmin:Username"];
             var adminPassword = _configuration["KeycloakAdmin:Password"];
+            var hasClientId = !string.IsNullOrWhiteSpace(adminClientId);
+            var hasClientSecret = !string.IsNullOrWhiteSpace(adminClientSecret);
+            var hasUsername = !string.IsNullOrWhiteSpace(adminUsername);
+            var hasPassword = !string.IsNullOrWhiteSpace(adminPassword);
+
+            if (hasClientId != hasClientSecret)
+            {
+                throw new InvalidOperationException(
+                    "KeycloakAdmin:ClientId and KeycloakAdmin:ClientSecret must be set together.");
+            }
+
+            if (hasUsername != hasPassword)
+            {
+                throw new InvalidOperationException(
+                    "KeycloakAdmin:Username and KeycloakAdmin:Password must be set together.");
+            }
+
+            string loginMethod;
+            Dictionary<string, string> tokenFields;
+            if (hasClientId)
+            {
+                loginMethod = $"service account of client {adminClientId}";
+                tokenFields = new Dictionary<string, string>
+                {
+                    { "client_id", adminClientId! },
+                    { "client_secret", adminClientSecret! },
+                    { "grant_type", "client_credentials" }
+                };
+            }
+            else if (hasUsername)
+            {
+                Log.Warning("{Function} Using the legacy KeycloakAdmin username and password. Configure KeycloakAdmin:ClientId and ClientSecret for a dedicated admin client instead.",
+                    "GetAdminTokenAsync");
+
+                loginMethod = $"admin user {adminUsername}";
+                tokenFields = new Dictionary<string, string>
+                {
+                    { "client_id", "admin-cli" },
+                    { "username", adminUsername! },
+                    { "password", adminPassword! },
+                    { "grant_type", "password" }
+                };
+            }
+            else
+            {
+                throw new InvalidOperationException(
+                    "No Keycloak admin credentials are configured. Set KeycloakAdmin:ClientId and KeycloakAdmin:ClientSecret (or the legacy KeycloakAdmin:Username and KeycloakAdmin:Password).");
+            }
 
             var url = $"{baseUrl}/realms/{_keycloakSettings.Realm}/protocol/openid-connect/token";
 
             using var client = new HttpClient(_keycloakSettings.getProxyHandler);
-            var tokenRequest = new FormUrlEncodedContent(new Dictionary<string, string>
-            {
-                { "client_id", "admin-cli" },
-                { "username", adminUsername },
-                { "password", adminPassword },
-                { "grant_type", "password" }
-            });
+            var tokenRequest = new FormUrlEncodedContent(tokenFields);
 
             var response = await client.PostAsync(url, tokenRequest);
             var content = await response.Content.ReadAsStringAsync();
 
             if (!response.IsSuccessStatusCode)
             {
-                Log.Error("{Function} Failed to get admin token. Status: {Status}, Response: {Response}",
-                    "GetAdminTokenAsync", response.StatusCode, content);
-                throw new Exception($"Failed to get Keycloak admin token: {response.StatusCode}");
+                Log.Error("{Function} Failed to get admin token using {LoginMethod}. Status: {Status}, Response: {Response}",
+                    "GetAdminTokenAsync", loginMethod, response.StatusCode, content);
+                throw new Exception($"Failed to get Keycloak admin token using {loginMethod}: {response.StatusCode}");
             }
 
             var tokenResponse = JObject.Parse(content);

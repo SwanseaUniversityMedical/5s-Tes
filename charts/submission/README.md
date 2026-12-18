@@ -54,8 +54,10 @@ Set by `api.secretName`.
 | `s3AccessKey` | Access key for the RustFS bucket. Read into `MinioSettings__AccessKey`. | Yes |
 | `s3SecretKey` | Secret key matching `s3AccessKey`. Read into `MinioSettings__SecretKey`. | Yes |
 | `keycloakClientSecret` | Client secret for the `Dare-Control-API` Keycloak client. Read into `SubmissionKeyCloakSettings__ClientSecret`. | Yes |
-| `keycloakAdminUsername` | Username the API uses to call the Keycloak admin API. Read into `KeycloakAdmin__Username`. | Yes |
-| `keycloakAdminPassword` | Password matching `keycloakAdminUsername`. Read into `KeycloakAdmin__Password`. | Yes |
+| `keycloakAdminClientId` | Client ID of the dedicated Keycloak admin client (for example `submission-api-admin`). Its service account needs `realm-management` roles `manage-clients` and `manage-users`. Read into `KeycloakAdmin__ClientId`. | Yes, unless using the legacy user |
+| `keycloakAdminClientSecret` | Secret for `keycloakAdminClientId`. Read into `KeycloakAdmin__ClientSecret`. | Yes, unless using the legacy user |
+| `keycloakAdminUsername` | Legacy: realm admin user, used only when no admin client is set. Read into `KeycloakAdmin__Username`. | No |
+| `keycloakAdminPassword` | Legacy: password for `keycloakAdminUsername`. Read into `KeycloakAdmin__Password`. | No |
 
 `VaultSettings__Token` is not in this Secret: the api reads it from the static
 `submission-vault-token` Secret (key `vaultToken`), written by the stack's vault-init
@@ -151,7 +153,7 @@ Settings shared by more than one component. Defined once.
 | `api.oidc.proxy` | The API sits behind an egress proxy when calling Keycloak. | `"false"` |
 | `api.oidc.proxyAddresUrl` | Proxy address, used when `api.oidc.proxy` is `"true"`. | `""` |
 | `api.oidc.bypassProxy` | Comma-separated proxy bypass list. | `""` |
-| `api.keycloakAdmin.serviceAccountRole` | Realm role granted to the Keycloak admin service account. | `dare-tre-admin` |
+| `api.keycloakAdmin.serviceAccountRole` | Realm role the API grants to the service account of each TRE client it creates. | `dare-tre-admin` |
 | `api.vaultUrl` | Vault base URL. Read into `VaultSettings__BaseUrl`. | `http://submission-vault:8200` |
 | `api.vault.timeoutSeconds` | Vault client timeout. | `30` |
 | `api.vault.secretEngine` | Vault secret engine mount. | `secret` |

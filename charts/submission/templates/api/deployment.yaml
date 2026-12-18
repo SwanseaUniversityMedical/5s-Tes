@@ -156,16 +156,31 @@ spec:
               value: "{{ .Values.api.oidc.proxyAddresUrl }}"
             - name: SubmissionKeyCloakSettings__BypassProxy
               value: "{{ .Values.api.oidc.bypassProxy }}"
+            - name: KeycloakAdmin__ClientId
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.api.secretName }}
+                  key: keycloakAdminClientId
+                  optional: true
+            - name: KeycloakAdmin__ClientSecret
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.api.secretName }}
+                  key: keycloakAdminClientSecret
+                  optional: true
+            # Legacy realm admin user, used only when no admin client is set.
             - name: KeycloakAdmin__Username
               valueFrom:
                 secretKeyRef:
                   name: {{ .Values.api.secretName }}
                   key: keycloakAdminUsername
+                  optional: true
             - name: KeycloakAdmin__Password
               valueFrom:
                 secretKeyRef:
                   name: {{ .Values.api.secretName }}
                   key: keycloakAdminPassword
+                  optional: true
             - name: KeycloakAdmin__ServiceAccountRole
               value: "{{ .Values.api.keycloakAdmin.serviceAccountRole }}"
             - name: VaultSettings__BaseUrl

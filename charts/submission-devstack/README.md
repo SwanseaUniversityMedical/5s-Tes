@@ -36,7 +36,8 @@ secret in the realm import string-matches the value in `templates/secrets/static
 | `Dare-Control-API` client secret | `devsecret-control-api` | realm import + `submission-api-secret.keycloakClientSecret` | `SubmissionKeyCloakSettings__ClientSecret` |
 | `Dare-Control-UI` client secret | `devsecret-control-ui` | realm import + `submission-ui-secret.keycloakClientSecret` | `SubmissionKeyCloakSettings__ClientSecret` (UI) |
 | `Dare-Control-S3` client secret | `devsecret-control-s3` | realm import + `submission-rustfs-secret.RUSTFS_IDENTITY_OPENID_CLIENT_SECRET` | The RustFS console's OpenID login (`submission-stack`'s `templates/rustfs.yaml`) |
-| Realm admin user (Keycloak admin REST API) | `dare-control-realm-user` / `admin` | realm import + `submission-api-secret.keycloakAdminUsername`/`keycloakAdminPassword` | `KeycloakAdminService.GetAdminTokenAsync` (password grant against the realm's built-in `admin-cli` client) |
+| `submission-api-admin` client secret (Keycloak admin REST API) | `devsecret-submission-api-admin` | realm import + `submission-api-secret.keycloakAdminClientId`/`keycloakAdminClientSecret` | `KeycloakAdminService.GetAdminTokenAsync` (client credentials; the service account holds `realm-management` `manage-clients` and `manage-users`) |
+| Legacy realm admin user | `dare-control-realm-user` / `admin` | realm import only | Not used by default; kept for testing the legacy `KeycloakAdmin__Username`/`Password` path |
 | Dev login user | `dev` / `password123` | realm import only | Manual browser login; holds the `dare-control-admin` realm role so admin-gated pages/endpoints work |
 | S3 (RustFS) access/secret key | `s3-submission` / `s3-submission-pass` | `submission-api-secret.s3AccessKey`/`s3SecretKey` + `submission-rustfs-secret.RUSTFS_ACCESS_KEY`/`RUSTFS_SECRET_KEY` | `MinioSettings__AccessKey`/`SecretKey`; RustFS chart's own root credentials |
 | Vault token | `dev-only-token` | none (IDE launch profiles only) | `VaultSettings__Token` for IDE-run apps; `dev-env-setup/vault-init.sh` creates it. In-cluster, the api reads the stack CronJob's `submission-vault-token` Secret instead |
@@ -130,7 +131,7 @@ With the override set above, Velero and a Prometheus Operator `PodMonitor` CRD a
 - `submission-stack`'s `global.oidc.authority` must be overridden to reach this Keycloak
   — see **Local install** above.
 - The dev realm mirrors the external prod realm's shape (same realm name `Dare-Control`,
-  same three client IDs, same `dare-tre-admin` role name so `KeycloakAdmin__ServiceAccountRole`
+  same three client IDs plus the `submission-api-admin` admin client, same `dare-tre-admin` role name so `KeycloakAdmin__ServiceAccountRole`
   behaves identically) but is a hand-written, minimal stand-in: `sslRequired: none` and pure
   wildcard `redirectUris`/`webOrigins` (`["*"]`) are dev shortcuts, never to be copied into a
   real realm. Two protocol mappers are carried over: `Dare-Control-UI` gets an

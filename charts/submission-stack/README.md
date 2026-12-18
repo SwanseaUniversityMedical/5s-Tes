@@ -90,7 +90,8 @@ One KV secret at `vault.secretPath` (default `kvv2/data/prod/prod/submission`):
 | `kc_api_client_secret` | `submission-api-secret` / `keycloakClientSecret` | `Dare-Control-API` client secret |
 | `kc_ui_client_secret` | `submission-ui-secret` / `keycloakClientSecret` | `Dare-Control-UI` client secret |
 | `kc_s3_client_secret` | `submission-rustfs-secret` / `RUSTFS_IDENTITY_OPENID_CLIENT_SECRET` | `Dare-Control-S3` client secret, for the RustFS console's OpenID login |
-| `kc_admin_username`, `kc_admin_password` | `submission-api-secret` / `keycloakAdminUsername`, `keycloakAdminPassword` | The Keycloak admin user the api logs in as. See **Keycloak**. |
+| `kc_admin_client_id`, `kc_admin_client_secret` | `submission-api-secret` / `keycloakAdminClientId`, `keycloakAdminClientSecret` | The dedicated Keycloak admin client (`submission-api-admin`) the api uses to create TRE clients. See **Keycloak**. |
+| `kc_admin_username`, `kc_admin_password` | `submission-api-secret` / `keycloakAdminUsername`, `keycloakAdminPassword` | Legacy alternative: a realm admin user. Read instead of the two keys above only when `vault.keycloakAdminLegacyUser` is `true`. |
 | `s3_access_key`, `s3_secret_key` | `submission-api-secret` / `s3AccessKey`, `s3SecretKey` and `submission-rustfs-secret` / `RUSTFS_ACCESS_KEY`, `RUSTFS_SECRET_KEY` | RustFS credentials; the api uses the same pair |
 | `seq_admin_password` | `seq-admin-password-secret` / `password` | Seq's own first-run admin password (`firstRunAdminPasswordSecret`) |
 
@@ -159,6 +160,13 @@ The realm at `global.oidc.authority` must have:
   Direct Access Grants on: a TRE agent that has not yet uploaded its onboarding JSON, and the
   demo seed (`api.features.seedDemoData`), log in through this client with a password grant.
   Nothing uses this client's service account.
+- **`submission-api-admin`** — confidential client used only for the Keycloak admin API:
+  service accounts on, every other flow off. Its service account needs the
+  `realm-management` client roles `manage-clients` and `manage-users`, which the api uses to
+  create each TRE's `tre-agent-<name>` client and grant it `dare-tre-admin`. Its ID and
+  secret go in Vault as `kc_admin_client_id` and `kc_admin_client_secret`. (Legacy
+  alternative: a realm user with the same roles, logging in through `admin-cli` with Direct
+  Access Grants on, with `vault.keycloakAdminLegacyUser: true`.)
 - **That audience scope in the realm's default client scopes.** The api creates a
   `tre-agent-<name>` client per TRE with no scope configuration, and the TRE's agent later
   calls the api with that client's client-credentials tokens. Those tokens carry an

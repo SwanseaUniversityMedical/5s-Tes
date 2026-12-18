@@ -131,6 +131,10 @@ vault:
   # user is a second secret at <secretPath>/rabbitmq.
   secretPath: kvv2/data/prod/prod/submission
   authPath: kubernetes
+  # Keycloak admin API access: false reads kc_admin_client_id and
+  # kc_admin_client_secret (dedicated admin client); true reads the legacy
+  # kc_admin_username and kc_admin_password (realm admin user).
+  keycloakAdminLegacyUser: false
   # This stack's own runtime Vault, read and written by the api. The
   # VaultSecrets do NOT read from it.
   address: "http://submission-vault:8200"

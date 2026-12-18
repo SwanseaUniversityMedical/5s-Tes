@@ -87,8 +87,9 @@ api:
     # Only used when type is LoadBalancer.
     loadBalancerIP: ""
   # Expected keys: connectionString, rabbitUsername, rabbitPassword,
-  # s3AccessKey, s3SecretKey, keycloakClientSecret, keycloakAdminUsername,
-  # keycloakAdminPassword. See README Secrets section.
+  # s3AccessKey, s3SecretKey, keycloakClientSecret, keycloakAdminClientId,
+  # keycloakAdminClientSecret (or the legacy keycloakAdminUsername and
+  # keycloakAdminPassword). See README Secrets section.
   secretName: submission-api-secret
   ingress:
     enabled: true

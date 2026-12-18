@@ -29,6 +29,19 @@ data:
           "webOrigins": ["*"]
         },
         {
+          "clientId": "submission-api-admin",
+          "name": "Submission API Keycloak admin (dev)",
+          "enabled": true,
+          "protocol": "openid-connect",
+          "publicClient": false,
+          "clientAuthenticatorType": "client-secret",
+          "secret": "devsecret-submission-api-admin",
+          "standardFlowEnabled": false,
+          "implicitFlowEnabled": false,
+          "directAccessGrantsEnabled": false,
+          "serviceAccountsEnabled": true
+        },
+        {
           "clientId": "Dare-Control-UI",
           "name": "Submission UI (dev)",
           "enabled": true,
@@ -102,6 +115,14 @@ data:
           "enabled": true,
           "serviceAccountClientId": "Dare-Control-API",
           "realmRoles": ["dare-tre-admin"]
+        },
+        {
+          "username": "service-account-submission-api-admin",
+          "enabled": true,
+          "serviceAccountClientId": "submission-api-admin",
+          "clientRoles": {
+            "realm-management": ["manage-clients", "manage-users", "view-realm"]
+          }
         },
         {
           "username": "dev",
