@@ -1,4 +1,4 @@
-﻿using Amazon;
+using Amazon;
 using Amazon.S3;
 using Amazon.S3.Model;
 using Amazon.S3.Transfer;
@@ -8,7 +8,6 @@ using Minio.DataModel.Args;
 using Minio.Exceptions;
 using Newtonsoft.Json;
 using Serilog;
-using System.Diagnostics;
 using System.Net;
 using System.Text;
 using FiveSafesTes.Core.Models;
@@ -19,6 +18,7 @@ namespace FiveSafesTes.Core.Services
     public class MinioHelper : IMinioHelper
     {
         private readonly MinioSettings _minioSettings;
+        private static readonly HttpClient AdminHttpClient = new();
 
         public MinioHelper(MinioSettings minioSettings)
         {
@@ -796,58 +796,49 @@ namespace FiveSafesTes.Core.Services
 
         #region Secret Management Methods
 
-        private bool _isMinioClientInitialized = false;
-
         /// <summary>
-        /// Create a MinIO secret (access key/secret key pair)
+        /// Creates an S3 user (access key/secret key pair) on RustFS
         /// </summary>
         /// <param name="accessKey">The access key name</param>
-        /// <param name="secretKey">The secret key value (optional, will be generated if not provided)</param>
+        /// <param name="secretKey">The secret key value (required)</param>
         /// <param name="cancellationToken"></param>
         /// <returns>MinioCommandResult with the created secret information</returns>
         public async Task<MinioCommandResult> CreateMinioSecretAsync(string accessKey, string secretKey = "", CancellationToken cancellationToken = default)
         {
+            if (string.IsNullOrEmpty(secretKey))
+            {
+                Log.Warning("Cannot create S3 user {AccessKey}: a secret key is required.", accessKey);
+                return new MinioCommandResult { Success = false, Error = "A secret key is required." };
+            }
+
             try
             {
-                await EnsureMinioClientInitializedAsync(cancellationToken);
-
-                string command;
-                if (string.IsNullOrEmpty(secretKey))
-                {
-                    // Generate secret key automatically
-                    command = $"mc admin user add {_minioSettings.Alias} {ShellQuote(accessKey)}";
-                }
-                else
-                {
-                    command = $"mc admin user add {_minioSettings.Alias} {ShellQuote(accessKey)} {ShellQuote(secretKey)}";
-                }
-
-                var result = await ExecuteMinioCommandAsync(command, cancellationToken);
+                // status is required by RustFS and defaults to disabled if left out
+                MinioCommandResult result = await SendRustfsAdminRequestAsync(HttpMethod.Put, "add-user",
+                    new Dictionary<string, string> { ["accessKey"] = accessKey },
+                    new { secretKey, status = "enabled" },
+                    cancellationToken);
 
                 if (result.Success)
                 {
-                    Log.Information("MinIO secret created successfully for access key: {AccessKey}", accessKey);
+                    Log.Information("S3 user created successfully for access key: {AccessKey}", accessKey);
                 }
                 else
                 {
-                    Log.Warning("Failed to create MinIO secret for access key: {AccessKey}. Error: {Error}", accessKey, result.Error);
+                    Log.Warning("Failed to create S3 user for access key: {AccessKey}. Error: {Error}", accessKey, result.Error);
                 }
 
                 return result;
             }
             catch (Exception ex)
             {
-                Log.Error(ex, "Exception occurred while creating MinIO secret for access key: {AccessKey}", accessKey);
-                return new MinioCommandResult
-                {
-                    Success = false,
-                    Error = ex.Message
-                };
+                Log.Error(ex, "Exception occurred while creating S3 user for access key: {AccessKey}", accessKey);
+                return new MinioCommandResult { Success = false, Error = ex.Message };
             }
         }
 
         /// <summary>
-        /// Delete a MinIO secret (access key)
+        /// Deletes an S3 user (access key) from RustFS
         /// </summary>
         /// <param name="accessKey">The access key to delete</param>
         /// <param name="cancellationToken"></param>
@@ -856,35 +847,30 @@ namespace FiveSafesTes.Core.Services
         {
             try
             {
-                await EnsureMinioClientInitializedAsync(cancellationToken);
-
-                var command = $"mc admin user remove {_minioSettings.Alias} {ShellQuote(accessKey)}";
-                var result = await ExecuteMinioCommandAsync(command, cancellationToken);
+                MinioCommandResult result = await SendRustfsAdminRequestAsync(HttpMethod.Delete, "remove-user",
+                    new Dictionary<string, string> { ["accessKey"] = accessKey },
+                    cancellationToken: cancellationToken);
 
                 if (result.Success)
                 {
-                    Log.Information("MinIO secret deleted successfully for access key: {AccessKey}", accessKey);
+                    Log.Information("S3 user deleted successfully for access key: {AccessKey}", accessKey);
                 }
                 else
                 {
-                    Log.Warning("Failed to delete MinIO secret for access key: {AccessKey}. Error: {Error}", accessKey, result.Error);
+                    Log.Warning("Failed to delete S3 user for access key: {AccessKey}. Error: {Error}", accessKey, result.Error);
                 }
 
                 return result;
             }
             catch (Exception ex)
             {
-                Log.Error(ex, "Exception occurred while deleting MinIO secret for access key: {AccessKey}", accessKey);
-                return new MinioCommandResult
-                {
-                    Success = false,
-                    Error = ex.Message
-                };
+                Log.Error(ex, "Exception occurred while deleting S3 user for access key: {AccessKey}", accessKey);
+                return new MinioCommandResult { Success = false, Error = ex.Message };
             }
         }
 
         /// <summary>
-        /// List all MinIO secrets (access keys)
+        /// Lists all S3 users.
         /// </summary>
         /// <param name="cancellationToken"></param>
         /// <returns>MinioCommandResult with the list of secrets</returns>
@@ -892,35 +878,28 @@ namespace FiveSafesTes.Core.Services
         {
             try
             {
-                await EnsureMinioClientInitializedAsync(cancellationToken);
-
-                var command = $"mc admin user list {_minioSettings.Alias}";
-                var result = await ExecuteMinioCommandAsync(command, cancellationToken);
+                MinioCommandResult result = await SendRustfsAdminRequestAsync(HttpMethod.Get, "list-users", cancellationToken: cancellationToken);
 
                 if (result.Success)
                 {
-                    Log.Information("MinIO secrets listed successfully");
+                    Log.Information("S3 users listed successfully");
                 }
                 else
                 {
-                    Log.Warning("Failed to list MinIO secrets. Error: {Error}", result.Error);
+                    Log.Warning("Failed to list S3 users. Error: {Error}", result.Error);
                 }
 
                 return result;
             }
             catch (Exception ex)
             {
-                Log.Error(ex, "Exception occurred while listing MinIO secrets");
-                return new MinioCommandResult
-                {
-                    Success = false,
-                    Error = ex.Message
-                };
+                Log.Error(ex, "Exception occurred while listing S3 users");
+                return new MinioCommandResult { Success = false, Error = ex.Message };
             }
         }
 
         /// <summary>
-        /// Get information about a specific MinIO secret
+        /// Get information about a specific S3 user
         /// </summary>
         /// <param name="accessKey">The access key to get information about</param>
         /// <param name="cancellationToken"></param>
@@ -929,30 +908,25 @@ namespace FiveSafesTes.Core.Services
         {
             try
             {
-                await EnsureMinioClientInitializedAsync(cancellationToken);
-
-                var command = $"mc admin user info {_minioSettings.Alias} {ShellQuote(accessKey)}";
-                var result = await ExecuteMinioCommandAsync(command, cancellationToken);
+                MinioCommandResult result = await SendRustfsAdminRequestAsync(HttpMethod.Get, "user-info",
+                    new Dictionary<string, string> { ["accessKey"] = accessKey },
+                    cancellationToken: cancellationToken);
 
                 if (result.Success)
                 {
-                    Log.Information("MinIO secret information retrieved successfully for access key: {AccessKey}", accessKey);
+                    Log.Information("S3 user information retrieved successfully for access key: {AccessKey}", accessKey);
                 }
                 else
                 {
-                    Log.Warning("Failed to get MinIO secret information for access key: {AccessKey}. Error: {Error}", accessKey, result.Error);
+                    Log.Warning("Failed to get S3 user information for access key: {AccessKey}. Error: {Error}", accessKey, result.Error);
                 }
 
                 return result;
             }
             catch (Exception ex)
             {
-                Log.Error(ex, "Exception occurred while getting MinIO secret information for access key: {AccessKey}", accessKey);
-                return new MinioCommandResult
-                {
-                    Success = false,
-                    Error = ex.Message
-                };
+                Log.Error(ex, "Exception occurred while getting S3 user information for access key: {AccessKey}", accessKey);
+                return new MinioCommandResult { Success = false, Error = ex.Message };
             }
         }
 
@@ -1032,7 +1006,7 @@ namespace FiveSafesTes.Core.Services
 
         /// <summary>
         /// Returns true when an S3 access key (user) already exists on the object store.
-        /// Wraps <see cref="GetMinioSecretAsync"/> (mc admin user info), which succeeds only
+        /// Wraps <see cref="GetMinioSecretAsync"/> (the RustFS user-info admin API), which succeeds only
         /// when the user is present.
         /// </summary>
         public async Task<bool> UserExistsAsync(string accessKey, CancellationToken cancellationToken = default)
@@ -1056,30 +1030,24 @@ namespace FiveSafesTes.Core.Services
         {
             try
             {
-                await EnsureMinioClientInitializedAsync(cancellationToken);
-
-                var command =
-                    $"mc admin policy attach {_minioSettings.Alias} {ShellQuote(policyName)} --user {ShellQuote(accessKey)}";
-                var result = await ExecuteMinioCommandAsync(command, cancellationToken);
+                // Attaching a policy that is already attached also returns 200, so this is safe to repeat
+                MinioCommandResult result = await SendRustfsAdminRequestAsync(HttpMethod.Post, "idp/builtin/policy/attach",
+                    body: new { policies = new[] { policyName }, user = accessKey },
+                    cancellationToken: cancellationToken);
 
                 if (result.Success)
                 {
-                    Log.Information(
-                        "Attached policy {PolicyName} to S3 user {AccessKey}",
-                        policyName, accessKey);
+                    Log.Information("Attached policy {PolicyName} to S3 user {AccessKey}", policyName, accessKey);
                     return true;
                 }
 
-                Log.Warning(
-                    "Failed to attach policy {PolicyName} to user {AccessKey}. Error: {Error}",
+                Log.Warning("Failed to attach policy {PolicyName} to user {AccessKey}. Error: {Error}",
                     policyName, accessKey, result.Error);
                 return false;
             }
             catch (Exception ex)
             {
-                Log.Error(ex,
-                    "Exception attaching policy {PolicyName} to user {AccessKey}",
-                    policyName, accessKey);
+                Log.Error(ex, "Exception attaching policy {PolicyName} to user {AccessKey}", policyName, accessKey);
                 return false;
             }
         }
@@ -1099,10 +1067,9 @@ namespace FiveSafesTes.Core.Services
 
             try
             {
-                await EnsureMinioClientInitializedAsync(cancellationToken);
-
-                var command = $"mc admin policy rm {_minioSettings.Alias} {ShellQuote(policyName)}";
-                var result = await ExecuteMinioCommandAsync(command, cancellationToken);
+                MinioCommandResult result = await SendRustfsAdminRequestAsync(HttpMethod.Delete, "remove-canned-policy",
+                    new Dictionary<string, string> { ["name"] = policyName },
+                    cancellationToken: cancellationToken);
 
                 if (result.Success)
                 {
@@ -1110,9 +1077,7 @@ namespace FiveSafesTes.Core.Services
                     return true;
                 }
 
-                Log.Warning(
-                    "Failed to remove S3 policy {PolicyName}. Error: {Error}",
-                    policyName, result.Error);
+                Log.Warning("Failed to remove S3 policy {PolicyName}. Error: {Error}", policyName, result.Error);
                 return false;
             }
             catch (Exception ex)
@@ -1124,99 +1089,48 @@ namespace FiveSafesTes.Core.Services
 
         #endregion
 
-        #region MinIO Client Helper Methods
+        #region RustFS Admin API Helper Methods
 
-        private async Task<bool> EnsureMinioClientInitializedAsync(CancellationToken cancellationToken = default)
+        /// <summary>
+        /// Sends a signed request to the RustFS admin API.
+        /// </summary>
+        /// <param name="method">The HTTP method for the endpoint.</param>
+        /// <param name="path">The endpoint path under /rustfs/admin/v3/</param>
+        /// <param name="query">Query-string parameters, if any are required.</param>
+        /// <param name="body">Object serialised as the JSON body, if exists.</param>
+        /// <param name="cancellationToken"></param>
+        /// <returns>Success for any 2xx status.</returns>
+        private async Task<MinioCommandResult> SendRustfsAdminRequestAsync( HttpMethod method, string path, IDictionary<string, string>? query = null,
+            object? body = null, CancellationToken cancellationToken = default)
         {
-            if (!_isMinioClientInitialized)
+            string url = $"{_minioSettings.Url.TrimEnd('/')}/rustfs/admin/v3/{path}";
+
+            if (query is { Count: > 0 })
             {
-                var command =
-                    $"mc alias set {_minioSettings.Alias ?? "myminio"} {_minioSettings.Url} {ShellQuote(_minioSettings.AccessKey)} {ShellQuote(_minioSettings.SecretKey)}";
-                var result = await ExecuteMinioCommandAsync(command, cancellationToken);
-
-                if (result.Success)
-                {
-                    _isMinioClientInitialized = true;
-                    Log.Information("MinIO MC client initialized successfully");
-                    return true;
-                }
-                else
-                {
-                    Log.Error("Failed to initialize MinIO MC client: {Error}", result.Error);
-                    return false;
-                }
+                url += "?" + string.Join("&", query.Select(q => $"{Uri.EscapeDataString(q.Key)}={Uri.EscapeDataString(q.Value)}"));
             }
-            return true;
-        }
 
-        private static string ShellQuote(string value) =>
-            "'" + value.Replace("'", "'\\''") + "'";
-
-        private async Task<MinioCommandResult> ExecuteMinioCommandAsync(string command, CancellationToken cancellationToken = default)
-        {
-            var result = new MinioCommandResult();
-
-            try
+            using HttpRequestMessage request = new(method, url);
+            if (body != null)
             {
-                Log.Debug("Executing MinIO command: {Command}", command);
-
-                var processStartInfo = new ProcessStartInfo
-                {
-                    FileName = "/bin/sh",
-                    Arguments = $"-c \"{command}\"",
-                    RedirectStandardOutput = true,
-                    RedirectStandardError = true,
-                    UseShellExecute = false,
-                    CreateNoWindow = true
-                };
-
-                using var process = new Process();
-                process.StartInfo = processStartInfo;
-
-                var outputBuilder = new StringBuilder();
-                var errorBuilder = new StringBuilder();
-
-                process.OutputDataReceived += (sender, e) =>
-                {
-                    if (!string.IsNullOrEmpty(e.Data))
-                        outputBuilder.AppendLine(e.Data);
-                };
-
-                process.ErrorDataReceived += (sender, e) =>
-                {
-                    if (!string.IsNullOrEmpty(e.Data))
-                        errorBuilder.AppendLine(e.Data);
-                };
-
-                process.Start();
-                process.BeginOutputReadLine();
-                process.BeginErrorReadLine();
-
-                await process.WaitForExitAsync(cancellationToken);
-
-                result.ExitCode = process.ExitCode;
-                result.Output = outputBuilder.ToString().Trim();
-                result.Error = errorBuilder.ToString().Trim();
-                result.Success = process.ExitCode == 0;
-
-                if (result.Success)
-                {
-                    Log.Debug("MinIO command executed successfully: {Output}", result.Output);
-                }
-                else
-                {
-                    Log.Warning("MinIO command failed with exit code {ExitCode}: {Error}", result.ExitCode, result.Error);
-                }
-
-                return result;
+                request.Content = new StringContent(JsonConvert.SerializeObject(body), Encoding.UTF8, "application/json");
             }
-            catch (Exception ex)
+
+            AWS4RequestSigner signer = new(_minioSettings.AccessKey, _minioSettings.SecretKey);
+            HttpRequestMessage signedRequest = await signer.Sign(request, _minioSettings.AWSService, _minioSettings.AWSRegion);
+
+            using HttpResponseMessage response = await AdminHttpClient.SendAsync(signedRequest, cancellationToken);
+            string responseBody = await response.Content.ReadAsStringAsync(cancellationToken);
+
+            Log.Debug("RustFS admin {Method} {Path} returned {StatusCode}", method, path, (int)response.StatusCode);
+
+            return new MinioCommandResult
             {
-                Log.Error(ex, "Exception occurred while executing MinIO command: {Command}", command);
-                result.Success = false;
-                result.Error = ex.Message;
-                return result;
-            }
+                Success = response.IsSuccessStatusCode,
+                ExitCode = (int)response.StatusCode,
+                Output = response.IsSuccessStatusCode ? responseBody : "",
+                Error = response.IsSuccessStatusCode ? "" : $"{(int)response.StatusCode} {response.StatusCode}: {responseBody}"
+            };
         }
 
         #endregion
